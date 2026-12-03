@@ -172,7 +172,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		vgr, vgrc, vgrErr = r.getVolumeGroupReplicationDataSource(logger, nameSpacedName)
 		if vgrErr != nil {
 			if errors.IsNotFound(vgrErr) && !instance.DeletionTimestamp.IsZero() {
-				logger.Info("volumeGroupReplicationContent resource not found, as volumeReplication resource is getting garbage collected")
+				logger.Info("VolumeGroupReplication or VolumeGroupReplicationContent not found, as volumeReplication resource is getting garbage collected", "Error", vgrErr)
 				break
 			}
 			logger.Error(vgrErr, "failed to get VolumeGroupReplication", "VGRName", instance.Spec.DataSource.Name)
@@ -924,11 +924,24 @@ func (r *VolumeReplicationReconciler) getVolumeGroupReplicationDataSource(logger
 }
 
 // removeOwnerFromVGRAnnotation removes the VolumeReplication owner from the VGR annotations.
+// A nil VGR means the resource was already deleted, so there is nothing to annotate.
 func (r *VolumeReplicationReconciler) removeOwnerFromVGRAnnotation(ctx context.Context, logger logr.Logger, vgr *replicationv1alpha1.VolumeGroupReplication) error {
+	if vgr == nil {
+		logger.Info("VolumeGroupReplication not found, skipping owner annotation removal")
+
+		return nil
+	}
 	if _, ok := vgr.Annotations[replicationv1alpha1.VolumeReplicationNameAnnotation]; ok {
 		logger.Info("removing owner annotation from VolumeGroupReplication object", "Annotation", replicationv1alpha1.VolumeReplicationNameAnnotation)
 		delete(vgr.Annotations, replicationv1alpha1.VolumeReplicationNameAnnotation)
 		if err := r.Update(ctx, vgr); err != nil {
+			if errors.IsNotFound(err) {
+				// VGR was deleted between the Get and the Update; nothing left to annotate.
+				logger.Info("VolumeGroupReplication not found during annotation removal, skipping")
+
+				return nil
+			}
+
 			return fmt.Errorf("failed to remove annotation %q from VolumeGroupReplication "+
 				"%q %w",
 				replicationv1alpha1.VolumeReplicationNameAnnotation, vgr.Name, err)
