@@ -26,6 +26,7 @@ import (
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -151,6 +152,13 @@ func removeFinalizerFromVGRContent(client client.Client, logger logr.Logger, vgr
 		logger.Info("removing finalizer from volumeGroupReplicationContent object", "Finalizer", replicationFinalizer)
 		vgrContent.Finalizers = util.RemoveFromSlice(vgrContent.Finalizers, replicationFinalizer)
 		if err := client.Update(context.TODO(), vgrContent); err != nil {
+			if errors.IsNotFound(err) {
+				// VGRC was deleted between the Get and the Update; nothing left to finalize.
+				logger.Info("VolumeGroupReplicationContent not found during finalizer removal, skipping")
+
+				return nil
+			}
+
 			return fmt.Errorf("failed to remove finalizer (%s) from VolumeGroupReplicationContent resource"+
 				" (%s), %w",
 				replicationFinalizer, vgrContent.Name, err)
