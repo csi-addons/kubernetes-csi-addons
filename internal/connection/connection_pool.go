@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"time"
 
 	"github.com/csi-addons/kubernetes-csi-addons/internal/util"
 
@@ -38,15 +39,18 @@ const failedToReconnectFmtStr = "failed to reconnect an inactive connection due 
 // CSIAddonsNode controller will use Put and Delete methods whereas
 // other controllers will make use of Get to choose and connect to sidecar.
 type ConnectionPool struct {
-	pool   map[string]*Connection
-	rwlock *sync.RWMutex
+	pool        map[string]*Connection
+	rwlock      *sync.RWMutex
+	idleTimeout time.Duration
 }
 
-// NewConntionPool initializes and returns ConnectionPool object.
-func NewConnectionPool() *ConnectionPool {
+// NewConnectionPool initializes and returns ConnectionPool object. The
+// idleTimeout is applied to connections that are created by the pool.
+func NewConnectionPool(idleTimeout time.Duration) *ConnectionPool {
 	return &ConnectionPool{
-		pool:   make(map[string]*Connection),
-		rwlock: &sync.RWMutex{},
+		pool:        make(map[string]*Connection),
+		rwlock:      &sync.RWMutex{},
+		idleTimeout: idleTimeout,
 	}
 }
 
@@ -75,7 +79,7 @@ func (cp *ConnectionPool) GetOrCreateNew(ctx context.Context, key, endpoint, nod
 	}
 
 	// We need to create a new connection
-	conn, err := NewConnection(ctx, endpoint, nodeID, driverName, namespace, name, podName, enableAuth)
+	conn, err := NewConnection(ctx, endpoint, nodeID, driverName, namespace, name, podName, enableAuth, cp.idleTimeout)
 	if err != nil {
 		return nil, err
 	}

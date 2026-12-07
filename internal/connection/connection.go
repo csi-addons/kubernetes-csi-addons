@@ -31,13 +31,6 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-const (
-// The duration after which a gRPC connection is closed due to inactivity
-// The `WithIdleTimeout` dial option will close the underlying TCP connection
-// and will automatically re-open it whenever a new RPC/Connect() is called.
-// idleTimeout = time.Minute * 5
-)
-
 // Connection struct consists of to NodeID, DriverName, Capabilities for the controller
 // to pick sidecar connection and grpc Client to connect to the sidecar.
 type Connection struct {
@@ -53,8 +46,9 @@ type Connection struct {
 	Timeout      time.Duration
 
 	// Holds the internal state of the connection
-	enableAuth bool
-	endpoint   string
+	enableAuth  bool
+	endpoint    string
+	idleTimeout time.Duration
 }
 
 // Connect creates a new grpc.ClientConn object and sets it as the
@@ -79,14 +73,12 @@ func (c *Connection) Connect() error {
 		c.Client = nil
 	}
 
-	opts := []grpc.DialOption{
-		// TODO: Reuse once the API is stable
-		//
-		// This API is experimental, and hence we are disabling it for now
-		// The default timeout on every gRPC connection in absence of this
-		// dial option is 30 minutes.
-		//
-		// grpc.WithIdleTimeout(idleTimeout),
+	// Close the underlying TCP connection after it has been idle for a while.
+	// It is re-opened on the next RPC, so only the resources of an unused
+	// connection are released.
+	var opts []grpc.DialOption
+	if c.idleTimeout > 0 {
+		opts = append(opts, grpc.WithIdleTimeout(c.idleTimeout))
 	}
 	if c.enableAuth {
 		opts = append(opts, token.WithServiceAccountToken())
@@ -119,7 +111,7 @@ func (c *Connection) Connect() error {
 
 // NewConnection establishes connection with sidecar, fetches capability and returns Connection object
 // filled with required information.
-func NewConnection(ctx context.Context, endpoint, nodeID, driverName, namespace, name, podName string, enableAuth bool) (*Connection, error) {
+func NewConnection(ctx context.Context, endpoint, nodeID, driverName, namespace, name, podName string, enableAuth bool, idleTimeout time.Duration) (*Connection, error) {
 
 	conn := &Connection{
 		Namespace:  namespace,
@@ -129,8 +121,9 @@ func NewConnection(ctx context.Context, endpoint, nodeID, driverName, namespace,
 		DriverName: driverName,
 		Timeout:    time.Minute,
 
-		endpoint:   endpoint,
-		enableAuth: enableAuth,
+		endpoint:    endpoint,
+		enableAuth:  enableAuth,
+		idleTimeout: idleTimeout,
 	}
 
 	if err := conn.Connect(); err != nil {

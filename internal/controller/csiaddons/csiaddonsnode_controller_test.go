@@ -219,7 +219,7 @@ func newTestCSIAddonsNode(endpoint string) *csiaddonsv1alpha1.CSIAddonsNode {
 // to each of the given sidecar Pods, stored under the key derived from the Pod
 // name like the reconciler does.
 func newTestConnPool(podNames ...string) *connection.ConnectionPool {
-	pool := connection.NewConnectionPool()
+	pool := connection.NewConnectionPool(0)
 	for _, n := range podNames {
 		pool.Put("ns/"+util.NormalizeLeaseName(n), &connection.Connection{Namespace: "ns", Name: "node-1", PodName: n})
 	}
