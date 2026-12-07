@@ -636,7 +636,7 @@ func newReclaimSpaceTestReconciler(
 		leaderNodeID = rsTestNodeID
 	}
 
-	pool := connection.NewConnectionPool()
+	pool := connection.NewConnectionPool(0)
 	pool.Put(rsTestNamespace+"/"+rsTestLeader, &connection.Connection{
 		Client:       cc,
 		Capabilities: controllerCaps,

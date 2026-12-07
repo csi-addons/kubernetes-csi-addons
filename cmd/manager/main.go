@@ -210,7 +210,7 @@ func main() {
 		setupLog.Error(err, "unable to start manager")
 		os.Exit(1)
 	}
-	connPool := connection.NewConnectionPool()
+	connPool := connection.NewConnectionPool(cfg.GRPCIdleTimeout)
 
 	ctrlOptions := controller.Options{
 		MaxConcurrentReconciles: cfg.MaxConcurrentReconciles,
