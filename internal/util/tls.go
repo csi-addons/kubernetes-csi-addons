@@ -26,6 +26,11 @@ type TLSOptions struct {
 	MinVersion       string
 	CipherSuites     string
 	CurvePreferences string
+	// CertKeyAlgorithm is the key algorithm of the server certificate. It is
+	// only used to validate compatibility with MinVersion; an algorithm that
+	// requires TLS 1.3 raises an unset MinVersion to TLS 1.3 and rejects an
+	// explicit TLS 1.2 minimum.
+	CertKeyAlgorithm CertKeyAlgorithm
 }
 
 var tlsVersions = map[string]uint16{
@@ -64,6 +69,19 @@ func BuildTLSConfig(opts TLSOptions) (*tls.Config, error) {
 			)
 		}
 		config.MinVersion = v
+	}
+
+	if opts.CertKeyAlgorithm.RequiresTLS13() {
+		switch config.MinVersion {
+		case 0:
+			config.MinVersion = tls.VersionTLS13
+		case tls.VersionTLS13:
+		default:
+			return nil, fmt.Errorf(
+				"certificate key algorithm %q requires TLS 1.3, but minimum TLS version is %q",
+				opts.CertKeyAlgorithm, opts.MinVersion,
+			)
+		}
 	}
 
 	if opts.CipherSuites != "" {

@@ -85,6 +85,7 @@ func main() {
 
 		tlsMinVersion       = flag.String("tls-min-version", "", "Minimum TLS version (VersionTLS12, VersionTLS13). Empty uses Go default (TLS 1.2)")
 		tlsCipherSuites     = flag.String("tls-cipher-suites", "", "Comma-separated list of TLS 1.2 cipher suites using Go names. Empty uses Go defaults. Ignored for TLS 1.3 connections")
+		tlsCertKeyAlgorithm = flag.String("tls-cert-key-algorithm", string(util.DefaultCertKeyAlgorithm), "Key algorithm of the self-signed gRPC server certificate (RSA-2048, RSA-3072, RSA-4096, ECDSA-P256, ECDSA-P384, ECDSA-P521, ML-DSA-44, ML-DSA-65, ML-DSA-87). ML-DSA requires TLS 1.3")
 		tlsCurvePreferences = flag.String("tls-curve-preferences", "", "Comma-separated list of preferred key exchange curves/groups using Go names (X25519, CurveP256, CurveP384, CurveP521, X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024). Empty uses Go defaults")
 
 		// volume condition reporting
@@ -149,10 +150,17 @@ func main() {
 		os.Exit(1)
 	}
 
+	certKeyAlgorithm, err := util.ParseCertKeyAlgorithm(*tlsCertKeyAlgorithm)
+	if err != nil {
+		setupLog.Error(err, "Invalid TLS configuration")
+		os.Exit(1)
+	}
+
 	tlsConfig, err := util.BuildTLSConfig(util.TLSOptions{
 		MinVersion:       *tlsMinVersion,
 		CipherSuites:     *tlsCipherSuites,
 		CurvePreferences: *tlsCurvePreferences,
+		CertKeyAlgorithm: certKeyAlgorithm,
 	})
 	if err != nil {
 		setupLog.Error(err, "Invalid TLS configuration")
@@ -243,7 +251,7 @@ func main() {
 		}()
 	}
 
-	sidecarServer := server.NewSidecarServer(*controllerIP, *controllerPort, kubeClient, *enableAuthChecks, tlsConfig)
+	sidecarServer := server.NewSidecarServer(*controllerIP, *controllerPort, kubeClient, *enableAuthChecks, tlsConfig, certKeyAlgorithm)
 	sidecarServer.RegisterService(service.NewIdentityServer(csiClient.GetGRPCClient()))
 	sidecarServer.RegisterService(service.NewReclaimSpaceServer(csiClient.GetGRPCClient(), kubeClient, *stagingPath))
 	sidecarServer.RegisterService(service.NewNetworkFenceServer(csiClient.GetGRPCClient(), kubeClient))
