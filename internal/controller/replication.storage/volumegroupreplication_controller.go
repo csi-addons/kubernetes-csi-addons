@@ -208,7 +208,7 @@ func (r *VolumeGroupReplicationReconciler) Reconcile(ctx context.Context, req ct
 		}
 		if len(pvcList) > r.MaxGroupPVCCount {
 			err = fmt.Errorf("more than %d PVCs match the given selector", r.MaxGroupPVCCount)
-			r.log.Error(err, "only %d PVCs are allowed for volume group replication", r.MaxGroupPVCCount)
+			r.log.Error(err, fmt.Sprintf("only %d PVCs are allowed for volume group replication", r.MaxGroupPVCCount))
 			_ = r.setGroupReplicationFailure(instance, err)
 			return reconcile.Result{}, err
 		}
