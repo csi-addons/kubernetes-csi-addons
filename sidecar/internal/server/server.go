@@ -23,6 +23,7 @@ import (
 	"os"
 
 	"github.com/csi-addons/kubernetes-csi-addons/internal/kubernetes/token"
+	"github.com/csi-addons/kubernetes-csi-addons/internal/util"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -52,12 +53,21 @@ type SidecarServer struct {
 	services         []SidecarService
 	enableAuthChecks bool
 	tlsConfig        *tls.Config
+	certKeyAlgorithm util.CertKeyAlgorithm
 }
 
 // NewSidecarServer create a new SidecarServer on the given IP-address and
 // port. If the IP-address is an empty string, the server will listen on all
-// available IP-addresses. Only tcp ports are supported.
-func NewSidecarServer(ip, port string, client *k8s.Clientset, enableAuthChecks bool, tlsConfig *tls.Config) *SidecarServer {
+// available IP-addresses. Only tcp ports are supported. When auth checks are
+// enabled, a self-signed certificate using certKeyAlgorithm is generated for
+// the gRPC server.
+func NewSidecarServer(
+	ip, port string,
+	client *k8s.Clientset,
+	enableAuthChecks bool,
+	tlsConfig *tls.Config,
+	certKeyAlgorithm util.CertKeyAlgorithm,
+) *SidecarServer {
 	ss := &SidecarServer{}
 
 	if ss.services == nil {
@@ -69,6 +79,7 @@ func NewSidecarServer(ip, port string, client *k8s.Clientset, enableAuthChecks b
 	ss.client = client
 	ss.enableAuthChecks = enableAuthChecks
 	ss.tlsConfig = tlsConfig
+	ss.certKeyAlgorithm = certKeyAlgorithm
 	return ss
 }
 
@@ -83,7 +94,7 @@ func (ss *SidecarServer) RegisterService(svc SidecarService) {
 // and starts gRPC server.
 func (ss *SidecarServer) Start() {
 	if ss.enableAuthChecks {
-		cert, err := token.GenerateSelfSignedCert()
+		cert, err := util.GenerateSelfSignedCert(ss.certKeyAlgorithm)
 		if err != nil {
 			panic("Failed to generate self-signed certificate: " + err.Error())
 		}

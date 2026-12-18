@@ -146,6 +146,32 @@ func TestBuildTLSConfig(t *testing.T) {
 			opts:    TLSOptions{CurvePreferences: " , , "},
 			wantErr: "no valid curves specified",
 		},
+		{
+			name: "ML-DSA cert raises unset min version to TLS 1.3",
+			opts: TLSOptions{CertKeyAlgorithm: CertKeyAlgorithmMLDSA65},
+			checkConfig: func(t *testing.T, cfg *tls.Config) {
+				assert.Equal(t, uint16(tls.VersionTLS13), cfg.MinVersion)
+			},
+		},
+		{
+			name: "ML-DSA cert with explicit TLS 1.3",
+			opts: TLSOptions{MinVersion: "VersionTLS13", CertKeyAlgorithm: CertKeyAlgorithmMLDSA44},
+			checkConfig: func(t *testing.T, cfg *tls.Config) {
+				assert.Equal(t, uint16(tls.VersionTLS13), cfg.MinVersion)
+			},
+		},
+		{
+			name:    "ML-DSA cert with TLS 1.2 yields error",
+			opts:    TLSOptions{MinVersion: "VersionTLS12", CertKeyAlgorithm: CertKeyAlgorithmMLDSA87},
+			wantErr: "requires TLS 1.3",
+		},
+		{
+			name: "non ML-DSA cert keeps default min version",
+			opts: TLSOptions{CertKeyAlgorithm: CertKeyAlgorithmECDSAP384},
+			checkConfig: func(t *testing.T, cfg *tls.Config) {
+				assert.Equal(t, uint16(0), cfg.MinVersion)
+			},
+		},
 	}
 
 	for _, tt := range tests {
