@@ -19,6 +19,9 @@ spec:
   - `endpoint` contains the URL that contains the name of the Pod and its Namespace that can be used by the controller to connect to.
   - `nodeID` contains the ID of node to identify on which node the side-car is running.
 
+The controller only accepts a CSIAddonsNode in a trusted namespace, and only when its `endpoint` refers
+to a Pod in the namespace of the CSIAddonsNode. See [Trusted namespaces](deploy-controller.md#trusted-namespaces).
+
 ## Lifecycle of CSIAddonsNode CR
 
 The CSIAddonsNode custom resource (CR) is created by the sidecar that runs with the CSI driver.

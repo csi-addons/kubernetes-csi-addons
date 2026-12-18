@@ -21,6 +21,47 @@ The CSI-Addons Controller can be deployed by different ways:
 >
 > Note: When `--enable-volume-health-cleanup=false`, the volume health cleanup worker is disabled.
 
+**Available environment variables:**
+
+| Variable                       | Default value | Description                                                                                                                                 |
+| ------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CSIADDONS_TRUSTED_NAMESPACES` | `""`          | Comma separated list of namespaces, in addition to the controller namespace (`--namespace`), in which `CSIAddonsNode` objects are accepted. |
+
+### Trusted namespaces
+
+The controller connects to the CSI-Addons sidecar that a `CSIAddonsNode` object refers to, using its
+own credentials, and sends the operations for the volumes of the CSI driver to it. `CSIAddonsNode`
+objects are therefore only accepted in trusted namespaces: the namespace of the controller, and the
+namespaces listed in the `CSIADDONS_TRUSTED_NAMESPACES` environment variable. The sidecar creates the
+`CSIAddonsNode` in the namespace of its Pod, so the namespaces where the CSI drivers run must be
+trusted. A `CSIAddonsNode` is also only accepted when its endpoint refers to a Pod in its own namespace.
+
+Any user that may create `CSIAddonsNode` objects in a trusted namespace is trusted. Only list
+namespaces that are restricted to cluster administrators and CSI drivers.
+
+`CSIAddonsNode` objects in other namespaces are ignored: the controller does not connect to them,
+removes its finalizer from them, and reports the reason in their `status.message`. The variable is
+read when the controller starts, changing it restarts the controller Pod.
+
+The variable can be set without modifying the deployment manifests:
+
+- for a deployment from the manifests in this repository:
+
+  ```console
+  kubectl -n csi-addons-system set env deployment/csi-addons-controller-manager \
+      CSIADDONS_TRUSTED_NAMESPACES=<value1,value2>
+  ```
+
+- for an installation with OLM, in the `Subscription`:
+
+  ```yaml
+  spec:
+    config:
+      env:
+        - name: CSIADDONS_TRUSTED_NAMESPACES
+          value: <value1,value2>
+  ```
+
 ## Installation for latest deployments
 
 The latest CSI-Addons Controller can be installed from the `main` branch:
