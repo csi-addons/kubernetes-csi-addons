@@ -150,6 +150,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Always allow the operator's namespace.
+	trustedNamespaces, err := util.TrustedNamespacesFromEnv(cfg.Namespace)
+	if err != nil {
+		setupLog.Error(err, "unable to determine the trusted namespaces")
+		os.Exit(1)
+	}
+	setupLog.Info("CSIAddonsNode objects are only accepted in the trusted namespaces",
+		"namespaces", trustedNamespaces.List())
+
 	// HTTP/2 is disabled by default as it is not supported by all clients.
 	// It can be enabled by setting the --enable-http2 flag.
 	disableHTTP2 := func(config *tls.Config) {
@@ -216,12 +225,13 @@ func main() {
 		MaxConcurrentReconciles: cfg.MaxConcurrentReconciles,
 	}
 	if err = (&controllers.CSIAddonsNodeReconciler{
-		Client:         mgr.GetClient(),
-		Scheme:         mgr.GetScheme(),
-		ConnPool:       connPool,
-		EnableAuth:     enableAuth,
-		BaseRetryDelay: time.Duration(cfg.CSIAddonsNodeRetryDelay) * time.Second,
-		Timeout:        defaultTimeout,
+		Client:            mgr.GetClient(),
+		Scheme:            mgr.GetScheme(),
+		ConnPool:          connPool,
+		EnableAuth:        enableAuth,
+		BaseRetryDelay:    time.Duration(cfg.CSIAddonsNodeRetryDelay) * time.Second,
+		Timeout:           defaultTimeout,
+		TrustedNamespaces: trustedNamespaces,
 	}).SetupWithManager(mgr, ctrlOptions); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "CSIAddonsNode")
 		os.Exit(1)
@@ -325,6 +335,8 @@ func main() {
 	if err = (&controllers.NetworkFenceClassReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
+		// So that NFClasses ignore untrusted CSIAddonsNode's values.
+		TrustedNamespaces: trustedNamespaces,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "NetworkFenceClass")
 		os.Exit(1)

@@ -17,9 +17,18 @@ limitations under the License.
 package controller
 
 import (
+	"context"
 	"testing"
 
+	csiaddonsv1alpha1 "github.com/csi-addons/kubernetes-csi-addons/api/csiaddons/v1alpha1"
+
 	"github.com/stretchr/testify/assert"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestRemoveClassFromList(t *testing.T) {
@@ -122,4 +131,35 @@ func TestValidatePrefixedParameters(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNetworkFenceClassReconcileSkipsUntrustedCSIAddonsNodes(t *testing.T) {
+	scheme := runtime.NewScheme()
+	assert.NoError(t, csiaddonsv1alpha1.AddToScheme(scheme))
+
+	nfc := &csiaddonsv1alpha1.NetworkFenceClass{
+		ObjectMeta: metav1.ObjectMeta{Name: "nfc"},
+		Spec:       csiaddonsv1alpha1.NetworkFenceClassSpec{Provisioner: "driver"},
+	}
+	trusted := newTestCSIAddonsNode("pod://sidecar.ns:9070")
+	trusted.Status.Capabilities = []string{"network_fence.GET_CLIENTS_TO_FENCE"}
+	// The CSIAddonsNode reconciler ignores untrusted objects, so they have
+	// no capabilities. That must not make the reconcile fail.
+	untrusted := newTestCSIAddonsNode("pod://sidecar.tenant:9070")
+	untrusted.Namespace = "tenant"
+
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(nfc, trusted, untrusted).
+		WithIndex(&csiaddonsv1alpha1.CSIAddonsNode{}, driverName, func(o client.Object) []string {
+			return []string{o.(*csiaddonsv1alpha1.CSIAddonsNode).Spec.Driver.Name}
+		}).Build()
+
+	r := &NetworkFenceClassReconciler{Client: cl, Scheme: scheme, TrustedNamespaces: newTestTrustedNamespaces(t)}
+	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "nfc"}})
+	assert.NoError(t, err)
+
+	got := &csiaddonsv1alpha1.CSIAddonsNode{}
+	assert.NoError(t, cl.Get(context.Background(), client.ObjectKeyFromObject(trusted), got))
+	assert.Equal(t, `["nfc"]`, got.Annotations[networkFenceClassAnnotationKey])
+	assert.NoError(t, cl.Get(context.Background(), client.ObjectKeyFromObject(untrusted), got))
+	assert.NotContains(t, got.Annotations, networkFenceClassAnnotationKey)
 }

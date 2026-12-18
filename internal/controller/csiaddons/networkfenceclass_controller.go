@@ -59,7 +59,8 @@ const (
 // NetworkFenceClassReconciler reconciles a NetworkFenceClass object
 type NetworkFenceClassReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	Scheme            *runtime.Scheme
+	TrustedNamespaces *util.TrustedNamespaces
 }
 
 //+kubebuilder:rbac:groups=csiaddons.openshift.io,resources=networkfenceclasses,verbs=get;list;watch;create;update;patch;delete
@@ -117,6 +118,11 @@ func (r *NetworkFenceClassReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	var errs []string
 	// Process each CSIAddonsNode
 	for _, csiaddonsnode := range csiaddonsNodeList.Items {
+		// CSIAddonsNode objects in untrusted namespaces are ignored by the
+		// CSIAddonsNode reconciler, they will never have capabilities.
+		if !r.TrustedNamespaces.Contains(csiaddonsnode.Namespace) {
+			continue
+		}
 		// skip if the object is being deleted
 		if csiaddonsnode.DeletionTimestamp == nil {
 			if err := r.processCSIAddonsNode(ctx, &logger, &csiaddonsnode, instance, nfUnderDeletion); err != nil {
@@ -328,7 +334,8 @@ func (r *NetworkFenceClassReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 	csiAddonsNodePredicate := predicate.Funcs{
 		CreateFunc: func(e event.CreateEvent) bool {
-			return true
+			// good to have it here as well (will be ignored by the main reconiler anyways)
+			return r.TrustedNamespaces.Contains(e.Object.GetNamespace())
 		},
 		// No need to reconcile the object when it is updated
 		UpdateFunc: func(e event.UpdateEvent) bool {
