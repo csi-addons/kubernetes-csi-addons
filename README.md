@@ -89,7 +89,8 @@ Refer to the [installation guide](docs/deploy-controller.md) for more details.
 ## Contributing
 
 The [Contribution Guidelines](CONTRIBUTING.md) contain details on the process
-to contribute to this project.
+to contribute to this project. The [development guide](docs/development.md)
+explains how to build, test and run the project from source.
 For feature enhancements, or questions about particular features or design
 choices, there is a mailinglist. All regular contributors are encouraged to
 subscribe to the list, and participate in the discussions.

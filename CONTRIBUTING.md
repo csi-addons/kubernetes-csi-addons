@@ -11,7 +11,8 @@ straight forward as possible.
 
 The Kubernetes CSI-Addons project uses a [GitHub workflow][github_pr] for
 contributions. That means, changes are sent as Pull-Requests from a forked
-repository.
+repository. Please read the [development guide](docs/development.md) for how to
+set up a working copy, build the components and run the tests.
 
 ## Reviewing of Pull-Requests
 
