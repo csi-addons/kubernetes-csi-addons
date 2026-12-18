@@ -13,3 +13,4 @@ data:
   "cronjob-stagger-window": "2"
   "volume-health-cleanup-interval": "30m"
   "volume-health-stale-threshold": "2h"
+  "grpc-idle-timeout": "30m"

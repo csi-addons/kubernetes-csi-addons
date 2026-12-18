@@ -275,7 +275,7 @@ func TestDetermineScheduleAndRequeue(t *testing.T) {
 
 	r := &PersistentVolumeClaimReconciler{
 		Client:             client,
-		ConnPool:           connection.NewConnectionPool(),
+		ConnPool:           connection.NewConnectionPool(0),
 		SchedulePrecedence: "pvc-first",
 	}
 

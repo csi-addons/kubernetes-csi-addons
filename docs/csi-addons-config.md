@@ -13,6 +13,7 @@ upgrades. The ConfigMap can support the following configuration options:
 | `cronjob-stagger-window`         | `"2"`         | Maximum stagger window, in hours, for key rotation and reclaim space CronJob schedules. Set to `0` to disable staggering |
 | `volume-health-cleanup-interval` | `"30m"`       | Interval for addons-controller stale volume health annotation cleanup runs                                               |
 | `volume-health-stale-threshold`  | `"2h"`        | Threshold age after which a per-node volume health annotation is considered stale and removed                            |
+| `grpc-idle-timeout`              | `"30m"`       | Duration after which an idle gRPC connection to a sidecar is closed. The connection is re-opened on the next request     |
 
 [`csi-addons-config` ConfigMap](../deploy/controller/csi-addons-config.yaml) is provided as an example.
 

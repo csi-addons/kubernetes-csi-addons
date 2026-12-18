@@ -312,6 +312,7 @@ func TestNewConnection(t *testing.T) {
 		"test-node",
 		"test-pod",
 		false,
+		0,
 	)
 
 	if !assert.NoError(t, err) {

@@ -87,6 +87,32 @@ func TestConfigReadConfigFile(t *testing.T) {
 			wantErr:   true,
 		},
 		{
+			name: "config file modifies grpc-idle-timeout",
+			dataMap: map[string]string{
+				"grpc-idle-timeout": "1h",
+			},
+			newConfig: expectedConfig(func(cfg *Config) {
+				cfg.GRPCIdleTimeout = time.Hour
+			}),
+			wantErr: false,
+		},
+		{
+			name: "config file has invalid grpc-idle-timeout",
+			dataMap: map[string]string{
+				"grpc-idle-timeout": "idle",
+			},
+			newConfig: expectedConfig(nil),
+			wantErr:   true,
+		},
+		{
+			name: "config file has non positive grpc-idle-timeout",
+			dataMap: map[string]string{
+				"grpc-idle-timeout": "0s",
+			},
+			newConfig: expectedConfig(nil),
+			wantErr:   true,
+		},
+		{
 			name: "config file modifies reclaim-space-timeout",
 			dataMap: map[string]string{
 				"reclaim-space-timeout": "10m",

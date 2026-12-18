@@ -40,6 +40,7 @@ type Config struct {
 	CronJobStaggerWindow        int
 	VolumeHealthCleanupInterval time.Duration
 	VolumeHealthStaleThreshold  time.Duration
+	GRPCIdleTimeout             time.Duration
 }
 
 const (
@@ -62,6 +63,8 @@ const (
 	defaultVolumeHealthStaleThreshold  = 2 * time.Hour
 	VolumeHealthCleanupIntervalKey     = "volume-health-cleanup-interval"
 	VolumeHealthStaleThresholdKey      = "volume-health-stale-threshold"
+	GRPCIdleTimeoutKey                 = "grpc-idle-timeout"
+	defaultGRPCIdleTimeout             = 30 * time.Minute
 )
 
 // NewConfig returns a new Config object with default values.
@@ -76,6 +79,7 @@ func NewConfig() Config {
 		CronJobStaggerWindow:        defaultCronJobStaggerWindow,
 		VolumeHealthCleanupInterval: defaultVolumeHealthCleanupInterval,
 		VolumeHealthStaleThreshold:  defaultVolumeHealthStaleThreshold,
+		GRPCIdleTimeout:             defaultGRPCIdleTimeout,
 	}
 }
 
@@ -145,6 +149,17 @@ func (cfg *Config) readConfig(dataMap map[string]string) error {
 			if err := cfg.validateAndSetVolumeHealthConfig(key, val); err != nil {
 				return err
 			}
+
+		case GRPCIdleTimeoutKey:
+			timeout, err := time.ParseDuration(val)
+			if err != nil {
+				return fmt.Errorf("failed to parse key %q value %q as duration: %w",
+					GRPCIdleTimeoutKey, val, err)
+			}
+			if timeout <= 0 {
+				return fmt.Errorf("invalid value %q for key %q", val, GRPCIdleTimeoutKey)
+			}
+			cfg.GRPCIdleTimeout = timeout
 
 		default:
 			return fmt.Errorf("unknown config key %q", key)
