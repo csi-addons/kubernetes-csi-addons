@@ -67,11 +67,12 @@ var (
 // CSIAddonsNodeReconciler reconciles a CSIAddonsNode object
 type CSIAddonsNodeReconciler struct {
 	client.Client
-	Scheme         *runtime.Scheme
-	ConnPool       *connection.ConnectionPool
-	EnableAuth     bool
-	BaseRetryDelay time.Duration
-	Timeout        time.Duration
+	Scheme            *runtime.Scheme
+	ConnPool          *connection.ConnectionPool
+	EnableAuth        bool
+	BaseRetryDelay    time.Duration
+	Timeout           time.Duration
+	TrustedNamespaces *util.TrustedNamespaces
 }
 
 //+kubebuilder:rbac:groups=core,resources=pods,verbs=get;list;watch
@@ -94,6 +95,14 @@ func (r *CSIAddonsNodeReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, err
+	}
+
+	// If a object is from a NS we don't trust, ignore (not delete) it by:
+	// - Removing its connection from the pool.
+	// - Removing the finalizer (so that its deletion is not blocked).
+	// - Showing the reason for ignore in its Status.
+	if reason := r.untrustedReason(csiAddonsNode); reason != "" {
+		return ctrl.Result{}, r.ignoreUntrusted(ctx, logger, csiAddonsNode, reason)
 	}
 
 	err = validateCSIAddonsNodeSpec(csiAddonsNode)
@@ -466,6 +475,71 @@ func parseEndpoint(rawURL string) (string, string, string, error) {
 	namespace := hostName[lastIndex+1:]
 
 	return namespace, podname, endpoint.Port(), nil
+}
+
+// untrustedReason returns why the CSIAddonsNode must not be used, or an
+// empty string when it may be used. A CSIAddonsNode may only be used when it
+// is in a trusted namespace and its endpoint refers to a Pod in that same
+// namespace (sidecar only creates it like that).
+func (r *CSIAddonsNodeReconciler) untrustedReason(csiAddonsNode *csiaddonsv1alpha1.CSIAddonsNode) string {
+	if !r.TrustedNamespaces.Contains(csiAddonsNode.Namespace) {
+		return "the namespace is not trusted by the CSI-Addons controller"
+	}
+
+	// Pod and the CSIAddonsNode for it MUST be in the same namespace.
+	podNamespace, _, _, err := parseEndpoint(csiAddonsNode.Spec.Driver.EndPoint)
+	if err == nil && podNamespace != csiAddonsNode.Namespace {
+		return "the endpoint refers to a Pod outside of the namespace"
+	}
+
+	return ""
+}
+
+// ignoreUntrusted makes sure that an untrusted CSIAddonsNode is not used by
+// removing its connections from the pool and the finalizer.
+func (r *CSIAddonsNodeReconciler) ignoreUntrusted(
+	ctx context.Context,
+	logger logr.Logger,
+	csiAddonsNode *csiaddonsv1alpha1.CSIAddonsNode,
+	reason string) error {
+	keysAndValues := []any{"reason", reason, "EndPoint", csiAddonsNode.Spec.Driver.EndPoint}
+	if !r.TrustedNamespaces.Contains(csiAddonsNode.Namespace) {
+		keysAndValues = append(keysAndValues, "hint", fmt.Sprintf(
+			"add the namespace to the %s environment variable of the controller if a CSI driver runs in it",
+			util.TrustedNamespacesEnv))
+	}
+	logger.Info("Ignoring untrusted CSIAddonsNode", keysAndValues...)
+
+	for k := range r.ConnPool.GetByCSIAddonsNode(csiAddonsNode.Namespace, csiAddonsNode.Name) {
+		logger.Info("Deleting connection of untrusted CSIAddonsNode", "Key", k)
+		r.ConnPool.Delete(k)
+	}
+
+	if err := r.removeFinalizer(ctx, &logger, csiAddonsNode); err != nil {
+		return err
+	}
+
+	if !csiAddonsNode.DeletionTimestamp.IsZero() {
+		return nil
+	}
+
+	message := "Ignored: " + reason
+	if csiAddonsNode.Status.State == csiaddonsv1alpha1.CSIAddonsNodeStateFailed &&
+		csiAddonsNode.Status.Message == message {
+		return nil
+	}
+
+	csiAddonsNode.Status = csiaddonsv1alpha1.CSIAddonsNodeStatus{
+		State:   csiaddonsv1alpha1.CSIAddonsNodeStateFailed,
+		Message: message,
+	}
+	if err := r.Status().Update(ctx, csiAddonsNode); err != nil {
+		logger.Error(err, "Failed to update status")
+
+		return err
+	}
+
+	return nil
 }
 
 // validateCSIAddonsNodeSpec validates if Name and Endpoint are not empty.
