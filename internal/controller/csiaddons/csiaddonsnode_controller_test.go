@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"google.golang.org/grpc"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -215,6 +216,16 @@ func newTestCSIAddonsNode(endpoint string) *csiaddonsv1alpha1.CSIAddonsNode {
 	}
 }
 
+// newTestTrustedNamespaces returns the trusted namespaces "csi-addons" (the
+// controller namespace) and "ns", the namespace of newTestCSIAddonsNode().
+func newTestTrustedNamespaces(t *testing.T) *util.TrustedNamespaces {
+	t.Helper()
+	trusted, err := util.NewTrustedNamespaces("csi-addons", "ns")
+	assert.NoError(t, err)
+
+	return trusted
+}
+
 // newTestConnPool returns a pool with a connection of CSIAddonsNode "ns/node-1"
 // to each of the given sidecar Pods, stored under the key derived from the Pod
 // name like the reconciler does.
@@ -278,7 +289,7 @@ func TestReconcileDeletionRemovesAllConnections(t *testing.T) {
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(node).Build()
 
 	pool := newTestConnPool("pod-old", "pod-new")
-	r := &CSIAddonsNodeReconciler{Client: cl, ConnPool: pool}
+	r := &CSIAddonsNodeReconciler{Client: cl, ConnPool: pool, TrustedNamespaces: newTestTrustedNamespaces(t)}
 	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "node-1", Namespace: "ns"}})
 	assert.NoError(t, err)
 	assert.Empty(t, pool.GetByCSIAddonsNode("ns", "node-1"))
@@ -320,9 +331,130 @@ func TestReconcileRemovesStaleConnections(t *testing.T) {
 
 	// The connection of the replaced sidecar Pod "pod-old" is still in the pool.
 	pool := newTestConnPool("pod-old")
-	r := &CSIAddonsNodeReconciler{Client: cl, ConnPool: pool}
+	r := &CSIAddonsNodeReconciler{Client: cl, ConnPool: pool, TrustedNamespaces: newTestTrustedNamespaces(t)}
 	_, err = r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "node-1", Namespace: "ns"}})
 	assert.NoError(t, err)
 	assert.Nil(t, pool.GetByKey("ns/pod-old"))
 	assert.NotNil(t, pool.GetByKey("ns/pod-new"))
+}
+
+func TestUntrustedReason(t *testing.T) {
+	r := &CSIAddonsNodeReconciler{TrustedNamespaces: newTestTrustedNamespaces(t)}
+	node := func(namespace, endpoint string) *csiaddonsv1alpha1.CSIAddonsNode {
+		n := newTestCSIAddonsNode(endpoint)
+		n.Namespace = namespace
+
+		return n
+	}
+
+	assert.Empty(t, r.untrustedReason(node("ns", "pod://sidecar.ns:9070")))
+	// Parse errors of the endpoint are reported when resolving it.
+	assert.Empty(t, r.untrustedReason(node("ns", "10.0.0.1:9070")))
+
+	// The reason is reported in the status of the CSIAddonsNode, it must not
+	// tell how the controller is configured.
+	reason := r.untrustedReason(node("tenant", "pod://sidecar.tenant:9070"))
+	assert.Equal(t, "the namespace is not trusted by the CSI-Addons controller", reason)
+	assert.NotContains(t, reason, util.TrustedNamespacesEnv)
+
+	assert.Equal(t, "the endpoint refers to a Pod outside of the namespace",
+		r.untrustedReason(node("ns", "pod://sidecar.csi-addons:9070")))
+
+	// Without trusted namespaces, nothing is trusted.
+	r = &CSIAddonsNodeReconciler{}
+	assert.NotEmpty(t, r.untrustedReason(node("ns", "pod://sidecar.ns:9070")))
+}
+
+func TestReconcileIgnoresUntrustedCSIAddonsNode(t *testing.T) {
+	tests := []struct {
+		name      string
+		namespace string
+		endpoint  string
+		deleting  bool
+		reason    string
+	}{
+		{
+			name:      "untrusted namespace",
+			namespace: "tenant",
+			endpoint:  "pod://sidecar.tenant:9070",
+			reason:    "the namespace is not trusted",
+		},
+		{
+			name:      "endpoint outside of the namespace",
+			namespace: "ns",
+			endpoint:  "pod://sidecar.tenant:9070",
+			reason:    "the endpoint refers to a Pod outside of the namespace",
+		},
+		{
+			name:      "untrusted namespace while deleting",
+			namespace: "tenant",
+			endpoint:  "pod://sidecar.tenant:9070",
+			deleting:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := runtime.NewScheme()
+			assert.NoError(t, corev1.AddToScheme(scheme))
+			assert.NoError(t, csiaddonsv1alpha1.AddToScheme(scheme))
+
+			// A CSIAddonsNode that was connected before the namespace
+			// restriction existed.
+			node := newTestCSIAddonsNode(tt.endpoint)
+			node.Namespace = tt.namespace
+			node.Finalizers = []string{csiAddonsNodeFinalizer}
+			node.Status = csiaddonsv1alpha1.CSIAddonsNodeStatus{
+				State:        csiaddonsv1alpha1.CSIAddonsNodeStateConnected,
+				Capabilities: []string{"service.NODE_SERVICE"},
+			}
+			if tt.deleting {
+				node.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+			}
+			key := types.NamespacedName{Name: node.Name, Namespace: node.Namespace}
+
+			// The endpoint must never be resolved, so fail any Pod lookup.
+			cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(node).WithStatusSubresource(node).
+				WithInterceptorFuncs(interceptor.Funcs{
+					Get: func(ctx context.Context, c client.WithWatch, k client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+						if _, ok := obj.(*corev1.Pod); ok {
+							t.Errorf("unexpected lookup of Pod %s", k)
+						}
+
+						return c.Get(ctx, k, obj, opts...)
+					},
+				}).Build()
+
+			pool := connection.NewConnectionPool()
+			pool.Put(tt.namespace+"/sidecar", &connection.Connection{Namespace: tt.namespace, Name: node.Name, PodName: "sidecar"})
+
+			r := &CSIAddonsNodeReconciler{Client: cl, ConnPool: pool, TrustedNamespaces: newTestTrustedNamespaces(t)}
+			res, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key})
+			assert.NoError(t, err)
+			assert.Equal(t, ctrl.Result{}, res)
+			assert.Empty(t, pool.GetByCSIAddonsNode(tt.namespace, node.Name))
+
+			got := &csiaddonsv1alpha1.CSIAddonsNode{}
+			err = cl.Get(context.Background(), key, got)
+			if tt.deleting {
+				// Removing the finalizer lets the object be deleted.
+				assert.True(t, apierrors.IsNotFound(err))
+
+				return
+			}
+			assert.NoError(t, err)
+			assert.Empty(t, got.Finalizers)
+			assert.Equal(t, csiaddonsv1alpha1.CSIAddonsNodeStateFailed, got.Status.State)
+			assert.Contains(t, got.Status.Message, tt.reason)
+			assert.NotContains(t, got.Status.Message, util.TrustedNamespacesEnv)
+			assert.Empty(t, got.Status.Capabilities)
+
+			// A second reconcile does not update the object again.
+			rv := got.ResourceVersion
+			_, err = r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key})
+			assert.NoError(t, err)
+			assert.NoError(t, cl.Get(context.Background(), key, got))
+			assert.Equal(t, rv, got.ResourceVersion)
+		})
+	}
 }

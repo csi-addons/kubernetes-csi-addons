@@ -119,6 +119,20 @@ jobs:
       - name: Wait for controller pod
         uses: ./.github/actions/wait-for-controller
 
+      # The CSI-Addons sidecars of the Ceph-CSI drivers run in the rook-ceph
+      # namespace, which is not the namespace of the controller. Setting the
+      # variable replaces the controller Pod. "rollout status" returns before
+      # the replaced Pod is gone, so wait for its deletion too.
+      - name: Trust the CSI driver namespace
+        run: |
+          old_pods=$(kubectl -n csi-addons-system get pods \
+            -l app.kubernetes.io/name=csi-addons -o name)
+          kubectl -n csi-addons-system set env deployment/csi-addons-controller-manager \
+            CSIADDONS_TRUSTED_NAMESPACES=rook-ceph
+          kubectl -n csi-addons-system rollout status deployment/csi-addons-controller-manager \
+            --timeout=5m
+          echo "${old_pods}" | xargs -r kubectl -n csi-addons-system wait --for=delete --timeout=5m
+
       - name: Run e2e tests
         run: |
           export KUBECONFIG="$HOME"/.kube/config
