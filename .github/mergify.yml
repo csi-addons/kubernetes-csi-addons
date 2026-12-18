@@ -24,12 +24,19 @@ pull_request_rules:
       dismiss_reviews:
         approved: true
         changes_requested: false
-  - name: merge after two approvals (no API changes)
+  - name: merge after required approvals (no API changes)
     conditions:
       - base~=^(main)|(release-.+)$
       - label!=DNM
       - label!=api
-      - "#approved-reviews-by>=2"
+      - or:
+          - and:
+              - author!=dependabot[bot]
+              - "#approved-reviews-by>=2"
+          - and:
+              # dependabot PRs only need a single approval
+              - author=dependabot[bot]
+              - "#approved-reviews-by>=1"
       - "#changes-requested-reviews-by=0"
       - "check-success=codespell"
       - "check-success=build_bundle"
@@ -49,6 +56,8 @@ pull_request_rules:
       - label=api
       - "#approved-reviews-by>=2"
       - "#changes-requested-reviews-by=0"
+      # the api label is never set on dependabot PRs, so the regular
+      # two-team approval requirement applies unchanged
       - "approved-reviews-by=@csi-addons/kubernetes-csi-addons-contributors"
       - "approved-reviews-by=@csi-addons/kubernetes-csi-addons-reviewers"
       - "check-success=codespell"
