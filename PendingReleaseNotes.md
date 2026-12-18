@@ -19,6 +19,12 @@
   `Controller` explicitly when the driver supports it.
 - `operations` is immutable on a `ReclaimSpaceJob`. A new job must be created to run different operations.
   `operations` can be modified on the `ReclaimSpaceCronJob`, future runs will use the updated `operations`.
+- `CSIAddonsNode` objects are only accepted in trusted namespaces: the namespace of the controller,
+  and the namespaces listed in the new `CSIADDONS_TRUSTED_NAMESPACES` environment variable of the
+  controller. A `CSIAddonsNode` must also refer to a sidecar Pod in its own namespace. Deployments
+  where the CSI driver, and so its CSI-Addons sidecar, runs in another namespace than the controller
+  must set `CSIADDONS_TRUSTED_NAMESPACES` before upgrading, otherwise their `CSIAddonsNode` objects are
+  ignored. See [Trusted namespaces](docs/deploy-controller.md#trusted-namespaces).
 
 ## Features
 
@@ -34,6 +40,17 @@
 - Volume Condition Reporter now uses `NodeGetVolumeHealth` (CSI spec v1.13.0) as the primary method for health detection. Drivers that advertise the legacy `VOLUME_CONDITION` capability (CSI spec v1.12.0 and earlier) continue to work via `NodeGetVolumeStats`.
 
 ## Fixes
+
+- A `VolumeGroupReplication` could name the `VolumeGroupReplicationContent` of a
+  `VolumeGroupReplication` in another namespace in `spec.volumeGroupReplicationContentName`. The
+  controller then modified the volume group of the other `VolumeGroupReplication`, deleted its
+  `VolumeGroupReplicationContent` when the referring object was deleted, and a `VolumeReplication`
+  could change the replication state of the group. A `VolumeGroupReplicationContent` is now only
+  used, and deleted, by the `VolumeGroupReplication` it is bound to: its
+  `spec.volumeGroupReplicationRef` or, when it is not bound yet, its
+  `replication.storage.openshift.io/volumegroupref` annotation must refer to the namespace and name of
+  the `VolumeGroupReplication`. Unbound `VolumeGroupReplicationContent` objects without the annotation,
+  e.g. created by an administrator, can still be bound.
 
 - A `ReclaimSpaceJob` that requests both `Controller` and `Node` now performs the controller-side
   reclaim even when the node sidecar has not registered yet, instead of exhausting the retry limit
