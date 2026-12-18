@@ -758,6 +758,14 @@ func (r *VolumeGroupReplicationReconciler) createOrUpdateVolumeGroupReplicationC
 		if vgr.Spec.VolumeGroupReplicationContentName != "" && vgrContentObj.CreationTimestamp.IsZero() {
 			return fmt.Errorf("dependent VGRContent resource is not yet created, waiting for it to be created")
 		}
+		// Never modify the VGRContent of a VGR in another namespace.
+		if !vgrContentObj.CreationTimestamp.IsZero() {
+			if err := checkVGRContentBinding(vgrContentObj, vgr); err != nil {
+				r.log.Info("volumeGroupReplicationContent resource belongs to another volumeGroupReplication",
+					"VGRContentName", vgrContentObj.Name, "Owner", vgrContentOwner(vgrContentObj))
+				return err
+			}
+		}
 		if vgrContentObj.CreationTimestamp.IsZero() {
 			metav1.SetMetaDataAnnotation(&vgrContentObj.ObjectMeta, volumeGroupReplicationRef, vgrRef)
 			vgrContentObj.Spec = replicationv1alpha1.VolumeGroupReplicationContentSpec{
@@ -817,6 +825,14 @@ func (r *VolumeGroupReplicationReconciler) cleanupVGRContent(vgr *replicationv1a
 			return err
 		}
 		r.log.Info("volumeGroupReplicationContent resource not found")
+		return nil
+	}
+
+	// Only delete the VGRContent that belongs to this VGR, the name in the
+	// spec may refer to the VGRContent of a VGR in another namespace.
+	if !vgrContentRefersTo(vgrContentObj, vgr) {
+		r.log.Info("volumeGroupReplicationContent resource does not belong to this volumeGroupReplication, not deleting it",
+			"VGRContentName", vgrContentObj.Name, "Owner", vgrContentOwner(vgrContentObj))
 		return nil
 	}
 

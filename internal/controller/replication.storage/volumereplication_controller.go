@@ -175,6 +175,12 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 				logger.Info("VolumeGroupReplication or VolumeGroupReplicationContent not found, as volumeReplication resource is getting garbage collected", "Error", vgrErr)
 				break
 			}
+			// Do not disable replication of, or remove the finalizer
+			// from, a VGRContent that belongs to another VGR.
+			if stderrors.Is(vgrErr, errVGRContentNotBound) && !instance.DeletionTimestamp.IsZero() {
+				logger.Info("VolumeGroupReplicationContent belongs to another VolumeGroupReplication, skipping it while deleting the volumeReplication resource", "Error", vgrErr)
+				break
+			}
 			logger.Error(vgrErr, "failed to get VolumeGroupReplication", "VGRName", instance.Spec.DataSource.Name)
 			setFailureCondition(instance, "failed to get VolumeGroupReplication", vgrErr.Error(), instance.Spec.DataSource.Name)
 			uErr := r.updateReplicationStatus(instance, logger, GetCurrentReplicationState(instance.Status.State), vgrErr.Error())
@@ -916,6 +922,14 @@ func (r *VolumeReplicationReconciler) getVolumeGroupReplicationDataSource(logger
 		if errors.IsNotFound(err) {
 			logger.Error(err, "VolumeGroupReplicationContent not found", "VolumeGroupReplicationContent Name", vgrcName)
 		}
+
+		return volumeGroupReplication, nil, err
+	}
+
+	// The VGR may name the VGRContent of a VGR in another namespace.
+	if err = checkVGRContentBinding(volumeGroupReplicationContent, volumeGroupReplication); err != nil {
+		logger.Error(err, "VolumeGroupReplicationContent cannot be used", "VolumeGroupReplication Name", req.Name,
+			"Owner", vgrContentOwner(volumeGroupReplicationContent))
 
 		return volumeGroupReplication, nil, err
 	}
